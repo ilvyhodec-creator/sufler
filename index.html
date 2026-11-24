@@ -1,0 +1,1598 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a0a0a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="description" content="Суфлёр для записи видео с текстом поверх изображения камеры." />
+  <title>Суфлёр — запись видео с подсказкой</title>
+
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-title" content="Суфлёр">
+
+
+  <style>
+    :root {
+      --bg: #0a0a0a;
+      --surface: #161616;
+      --surface-2: #1f1f1f;
+      --border: #2a2a2a;
+      --text: #f5f5f0;
+      --text-dim: #8a8a85;
+      --amber: #ffb84d;
+      --amber-soft: #f5e6c8;
+      --danger: #ff3b30;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      overscroll-behavior: none;
+    }
+
+    button { font-family: inherit; cursor: pointer; border: none; background: none; color: inherit; }
+    textarea { font-family: inherit; }
+
+    /* ============ SETUP SCREEN ============ */
+    .setup {
+      height: 100dvh;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      padding: calc(var(--safe-top) + 24px) 20px calc(var(--safe-bottom) + 20px);
+      overflow-y: auto;
+    }
+
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      margin-bottom: 8px;
+    }
+    .brand-mark {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+      font-style: italic;
+      font-size: 38px;
+      line-height: 1;
+      letter-spacing: -0.02em;
+      color: var(--amber-soft);
+    }
+    .brand-tag {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 10px;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+    }
+    .subtitle {
+      color: var(--text-dim);
+      font-size: 14px;
+      margin-bottom: 24px;
+      max-width: 360px;
+      line-height: 1.5;
+    }
+
+    .label {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      margin-bottom: 8px;
+      display: block;
+    }
+
+    .script-input {
+      width: 100%;
+      flex: 1;
+      min-height: 200px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      color: var(--text);
+      font-size: 16px;
+      line-height: 1.6;
+      resize: none;
+      transition: border-color 0.2s;
+    }
+    .script-input:focus { outline: none; border-color: var(--amber); }
+    .script-input::placeholder { color: var(--text-dim); }
+
+    .settings-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-top: 16px;
+    }
+
+    .setting {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .setting-value {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 13px;
+      color: var(--amber);
+    }
+    .setting-controls {
+      display: flex;
+      gap: 6px;
+      margin-top: 10px;
+    }
+    .step-btn {
+      flex: 1;
+      height: 32px;
+      border-radius: 8px;
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 16px;
+      font-weight: 600;
+      transition: background 0.15s;
+    }
+    .step-btn:active { background: var(--border); }
+
+    .toggle {
+      position: relative;
+      width: 44px;
+      height: 26px;
+      background: var(--surface-2);
+      border-radius: 13px;
+      transition: background 0.2s;
+      flex-shrink: 0;
+    }
+    .toggle.on { background: var(--amber); }
+    .toggle::after {
+      content: '';
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 20px;
+      height: 20px;
+      background: white;
+      border-radius: 50%;
+      transition: transform 0.2s;
+    }
+    .toggle.on::after { transform: translateX(18px); }
+
+    .select-camera {
+      width: 100%;
+      background: var(--surface-2);
+      border: none;
+      color: var(--text);
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      margin-top: 10px;
+      font-family: inherit;
+    }
+
+    .start-btn {
+      width: 100%;
+      height: 60px;
+      background: var(--amber);
+      color: #1a1300;
+      border-radius: 14px;
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      margin-top: 20px;
+      transition: transform 0.1s, background 0.2s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+    }
+    .start-btn:active { transform: scale(0.98); background: #ffc466; }
+    .start-btn:disabled { background: var(--surface-2); color: var(--text-dim); }
+
+    .footer-note {
+      text-align: center;
+      color: var(--text-dim);
+      font-size: 11px;
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      margin-top: 14px;
+      letter-spacing: 0.05em;
+    }
+    .footer-note a { color: var(--amber); text-decoration: none; }
+
+    /* ============ RECORDING SCREEN ============ */
+    .stage {
+      position: fixed;
+      inset: 0;
+      background: #000;
+      display: none;
+      overflow: hidden;
+    }
+    .stage.active { display: block; }
+
+    .video-preview {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      transform: scaleX(-1); /* mirror selfie default */
+    }
+    .video-preview.no-mirror { transform: none; }
+
+    .prompter-overlay {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: max(76px, env(safe-area-inset-top));
+      bottom: 20%;
+      background: rgba(0, 0, 0, 0.55);
+      backdrop-filter: blur(2px);
+      -webkit-backdrop-filter: blur(2px);
+      overflow: hidden;
+      mask-image: linear-gradient(to bottom, transparent, black 12%, black 88%, transparent);
+      -webkit-mask-image: linear-gradient(to bottom, transparent, black 12%, black 88%, transparent);
+    }
+    .prompter-text {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 20%;
+      padding: 0 24px;
+      color: var(--amber-soft);
+      font-size: 32px;
+      line-height: 1.5;
+      font-weight: 500;
+      text-align: center;
+      white-space: pre-wrap;
+      will-change: transform;
+    }
+    .prompter-text.mirrored { transform-origin: center; }
+
+    .reading-line {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 50%;
+      height: 2px;
+      background: linear-gradient(to right, transparent, rgba(255, 184, 77, 0.5), transparent);
+      pointer-events: none;
+    }
+
+    /* Recording indicator */
+    .rec-indicator {
+      position: absolute;
+      top: calc(var(--safe-top) + 16px);
+      left: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(0,0,0,0.5);
+      padding: 6px 12px;
+      border-radius: 20px;
+      backdrop-filter: blur(8px);
+    }
+    .rec-dot {
+      width: 8px;
+      height: 8px;
+      background: var(--danger);
+      border-radius: 50%;
+      animation: pulse 1.4s ease-in-out infinite;
+    }
+    .rec-dot.idle { background: var(--text-dim); animation: none; }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.3; }
+    }
+    .rec-time {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 13px;
+      letter-spacing: 0.05em;
+    }
+
+    .top-right-controls {
+      position: absolute;
+      top: calc(var(--safe-top) + 12px);
+      right: 12px;
+      display: flex;
+      gap: 8px;
+    }
+    .icon-btn {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: rgba(0,0,0,0.5);
+      backdrop-filter: blur(8px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      color: var(--text);
+    }
+    .icon-btn:active { background: rgba(255,255,255,0.15); }
+
+    /* Floating side controls */
+    .side-controls {
+      position: absolute;
+      right: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .side-controls .icon-btn { width: 44px; height: 44px; }
+
+    /* Bottom controls */
+    .bottom-bar {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      padding: 16px 20px calc(var(--safe-bottom) + 16px);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .speed-cluster {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(0,0,0,0.5);
+      backdrop-filter: blur(8px);
+      padding: 6px;
+      border-radius: 28px;
+    }
+    .speed-cluster .icon-btn {
+      background: transparent;
+      width: 36px;
+      height: 36px;
+    }
+    .speed-cluster .speed-label {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 12px;
+      color: var(--amber);
+      min-width: 38px;
+      text-align: center;
+    }
+
+    .record-btn {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      background: rgba(255,255,255,0.15);
+      backdrop-filter: blur(8px);
+      border: 3px solid white;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.1s;
+    }
+    .record-btn:active { transform: scale(0.94); }
+    .record-btn-inner {
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      background: var(--danger);
+      transition: all 0.2s;
+    }
+    .record-btn.recording .record-btn-inner {
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+    }
+
+    .pause-btn {
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      background: rgba(0,0,0,0.5);
+      backdrop-filter: blur(8px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+    }
+
+    /* ============ REVIEW SCREEN ============ */
+    .review {
+      position: fixed;
+      inset: 0;
+      background: var(--bg);
+      display: none;
+      flex-direction: column;
+      padding: calc(var(--safe-top) + 16px) 16px calc(var(--safe-bottom) + 16px);
+    }
+    .review.active { display: flex; }
+
+    .review h2 {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+      font-style: italic;
+      font-size: 28px;
+      font-weight: 400;
+      margin-bottom: 4px;
+      color: var(--amber-soft);
+    }
+    .review .meta {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 11px;
+      color: var(--text-dim);
+      letter-spacing: 0.1em;
+      margin-bottom: 16px;
+    }
+
+    .review-video {
+      width: 100%;
+      flex: 1;
+      max-height: 48vh;
+      background: #000;
+      border-radius: 14px;
+      object-fit: contain;
+    }
+
+    .review-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .review-actions .btn-secondary, .review-actions .btn-primary, #reviewBackBtn { flex: none; min-height: 48px; }
+    #reviewBackBtn { margin-top: 8px; }
+    .btn-secondary, .btn-primary {
+      flex: 1;
+      height: 52px;
+      border-radius: 12px;
+      font-size: 15px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: transform 0.1s;
+    }
+    .btn-secondary {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .btn-primary {
+      background: var(--amber);
+      color: #1a1300;
+    }
+    .btn-primary:active, .btn-secondary:active { transform: scale(0.98); }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: calc(var(--safe-bottom) + 24px);
+      left: 50%;
+      transform: translateX(-50%) translateY(120%);
+      background: var(--surface-2);
+      color: var(--text);
+      padding: 12px 20px;
+      border-radius: 24px;
+      border: 1px solid var(--border);
+      font-size: 13px;
+      transition: transform 0.3s ease;
+      z-index: 100;
+      max-width: 90%;
+      text-align: center;
+    }
+    .toast.show { transform: translateX(-50%) translateY(0); }
+
+    /* Permission denied state */
+    .perm-fallback {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 40px 24px;
+      text-align: center;
+      gap: 12px;
+    }
+    .perm-fallback h3 {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+      font-style: italic;
+      font-size: 28px;
+      font-weight: 400;
+      color: var(--amber-soft);
+    }
+    .perm-fallback p {
+      color: var(--text-dim);
+      font-size: 14px;
+      max-width: 300px;
+      line-height: 1.5;
+    }
+
+    /* tablet/desktop polish */
+    @media (min-width: 600px) {
+      .setup { max-width: 520px; margin: 0 auto; }
+      .prompter-text { font-size: 38px; }
+    }
+
+    /* ============ PWA INSTALL BANNER ============ */
+    .install-banner {
+      display: none;
+      align-items: center;
+      gap: 12px;
+      background: linear-gradient(135deg, rgba(255, 184, 77, 0.12), rgba(255, 184, 77, 0.04));
+      border: 1px solid rgba(255, 184, 77, 0.25);
+      padding: 12px 14px;
+      border-radius: 12px;
+      margin-bottom: 16px;
+      animation: slideDown 0.4s ease;
+    }
+    .install-banner.show { display: flex; }
+    @keyframes slideDown {
+      from { opacity: 0; transform: translateY(-8px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    .install-icon {
+      width: 36px; height: 36px;
+      flex-shrink: 0;
+      background: var(--amber);
+      border-radius: 9px;
+      display: flex; align-items: center; justify-content: center;
+      color: #1a1300;
+    }
+    .install-text {
+      flex: 1;
+      min-width: 0;
+    }
+    .install-title {
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 1px;
+    }
+    .install-sub {
+      font-size: 11px;
+      color: var(--text-dim);
+      line-height: 1.3;
+    }
+    .install-actions { display: flex; gap: 6px; flex-shrink: 0; }
+    .install-btn {
+      background: var(--amber);
+      color: #1a1300;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 7px 12px;
+      border-radius: 8px;
+    }
+    .install-dismiss {
+      width: 28px; height: 28px;
+      display: flex; align-items: center; justify-content: center;
+      color: var(--text-dim);
+      border-radius: 6px;
+    }
+
+    /* ============ COUNTDOWN OVERLAY ============ */
+    .countdown {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.7);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 50;
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+    }
+    .countdown.active { display: flex; }
+    .countdown-number {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+      font-style: italic;
+      font-size: clamp(120px, 40vw, 220px);
+      color: var(--amber);
+      line-height: 1;
+      animation: countPop 1s ease forwards;
+    }
+    .countdown-number.go {
+      font-size: clamp(60px, 18vw, 110px);
+      color: var(--amber-soft);
+    }
+    @keyframes countPop {
+      0%   { transform: scale(0.4); opacity: 0; }
+      30%  { transform: scale(1.05); opacity: 1; }
+      70%  { transform: scale(1.0); opacity: 1; }
+      100% { transform: scale(1.4); opacity: 0; }
+    }
+    .countdown-cancel {
+      position: absolute;
+      bottom: calc(var(--safe-bottom) + 32px);
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(255,255,255,0.1);
+      color: var(--text);
+      padding: 10px 20px;
+      border-radius: 24px;
+      font-size: 13px;
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+
+    /* ============ VOICE SYNC INDICATOR ============ */
+    .voice-indicator {
+      position: absolute;
+      top: calc(var(--safe-top) + 16px);
+      left: 50%;
+      transform: translateX(-50%);
+      display: none;
+      align-items: center;
+      gap: 8px;
+      background: rgba(0,0,0,0.5);
+      padding: 6px 12px 6px 8px;
+      border-radius: 20px;
+      backdrop-filter: blur(8px);
+      pointer-events: none;
+    }
+    .voice-indicator.show { display: flex; }
+    .voice-dot {
+      width: 8px;
+      height: 8px;
+      background: var(--text-dim);
+      border-radius: 50%;
+      transition: background 0.15s, transform 0.15s;
+    }
+    .voice-indicator.speaking .voice-dot {
+      background: #4ade80;
+      transform: scale(1.4);
+      box-shadow: 0 0 8px rgba(74, 222, 128, 0.6);
+    }
+    .voice-bars {
+      display: flex;
+      gap: 2px;
+      align-items: flex-end;
+      height: 14px;
+    }
+    .voice-bar {
+      width: 2px;
+      background: var(--amber-soft);
+      border-radius: 1px;
+      height: 20%;
+      transition: height 0.08s ease-out;
+      opacity: 0.5;
+    }
+    .voice-indicator.speaking .voice-bar { opacity: 1; }
+    .voice-label {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 10px;
+      color: var(--text-dim);
+      letter-spacing: 0.08em;
+    }
+    .voice-indicator.speaking .voice-label { color: #4ade80; }
+
+    /* Setting button (cycle through values) */
+    .cycle-btn {
+      width: 100%;
+      background: var(--surface-2);
+      color: var(--amber);
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      margin-top: 10px;
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-weight: 500;
+      letter-spacing: 0.05em;
+    }
+    .cycle-btn:active { background: var(--border); }
+  </style>
+</head>
+<body>
+
+  <!-- ============ SETUP SCREEN ============ -->
+  <div class="setup" id="setupScreen">
+    <div class="install-banner" id="installBanner">
+      <div class="install-icon">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      </div>
+      <div class="install-text">
+        <div class="install-title" id="installTitle">Установить суфлёр</div>
+        <div class="install-sub" id="installSub">Добавьте на экран «Домой» для работы офлайн</div>
+      </div>
+      <div class="install-actions">
+        <button class="install-btn" id="installBtn">Установить</button>
+        <button class="install-dismiss" id="installDismiss" aria-label="Закрыть">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="brand">
+      <div class="brand-mark">Суфлёр</div>
+      <div class="brand-tag">на основе Prompto · открытый код</div>
+    </div>
+    <p class="subtitle">Читайте текст с экрана во время записи. Текст не попадёт в видео. Регистрация и загрузка на сервер не нужны.</p>
+
+    <label class="label" for="scriptInput">Текст выступления</label>
+    <textarea id="scriptInput" class="script-input" placeholder="Вставьте или напишите текст…&#10;&#10;Нажмите Enter дважды, чтобы разделить абзацы."></textarea>
+
+    <div class="settings-grid">
+      <div class="setting">
+        <div class="setting-row">
+          <span class="label" style="margin: 0">Размер текста</span>
+          <span class="setting-value" id="fontSizeValue">32 пкс</span>
+        </div>
+        <div class="setting-controls">
+          <button class="step-btn" data-action="font-down">−</button>
+          <button class="step-btn" data-action="font-up">+</button>
+        </div>
+      </div>
+
+      <div class="setting">
+        <div class="setting-row">
+          <span class="label" style="margin: 0">Скорость прокрутки</span>
+          <span class="setting-value" id="speedValue">60 пкс/с</span>
+        </div>
+        <div class="setting-controls">
+          <button class="step-btn" data-action="speed-down">−</button>
+          <button class="step-btn" data-action="speed-up">+</button>
+        </div>
+      </div>
+
+
+
+      <div class="setting">
+        <div class="setting-row">
+          <span class="label" style="margin: 0">Обратный отсчёт</span>
+          <span class="setting-value" id="countdownValue">3 с</span>
+        </div>
+        <button class="cycle-btn" id="countdownCycleBtn">Нажмите, чтобы изменить</button>
+      </div>
+
+      <div class="setting">
+        <div class="setting-row">
+          <span class="label" style="margin: 0">Отразить текст</span>
+          <button class="toggle" id="mirrorToggle" aria-label="Отразить текст"></button>
+        </div>
+        <div class="label" style="margin-top: 8px; font-size: 9px">Для внешнего зеркального суфлёра</div>
+      </div>
+
+      <div class="setting">
+        <div class="setting-row">
+          <span class="label" style="margin: 0">Зеркало для селфи</span>
+          <button class="toggle on" id="selfieMirrorToggle" aria-label="Отразить изображение камеры"></button>
+        </div>
+        <div class="label" style="margin-top: 8px; font-size: 9px">Привычный вид предпросмотра</div>
+      </div>
+    </div>
+
+    <select id="cameraSelect" class="select-camera">
+      <option value="user">Передняя камера</option>
+      <option value="environment">Задняя камера</option>
+    </select>
+
+    <button class="start-btn" id="startBtn">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="9"/><polygon points="10,8 16,12 10,16" fill="currentColor"/></svg>
+      Открыть камеру
+    </button>
+
+    <div class="footer-note">
+      На основе <a href="https://github.com/arpitrsharma007-code/Prompto" target="_blank" rel="noopener">Prompto</a> · <a href="./LICENSE">лицензия MIT</a>
+    </div>
+  </div>
+
+  <!-- ============ STAGE / RECORDING ============ -->
+  <div class="stage" id="stage">
+    <video class="video-preview" id="videoPreview" autoplay playsinline muted></video>
+
+    <div class="prompter-overlay" id="prompterOverlay">
+      <div class="reading-line"></div>
+      <div class="prompter-text" id="prompterText"></div>
+    </div>
+
+    <div class="rec-indicator">
+      <div class="rec-dot idle" id="recDot"></div>
+      <div class="rec-time" id="recTime">00:00</div>
+    </div>
+
+    <div class="voice-indicator" id="voiceIndicator">
+      <div class="voice-dot"></div>
+      <div class="voice-bars">
+        <div class="voice-bar" id="vb1"></div>
+        <div class="voice-bar" id="vb2"></div>
+        <div class="voice-bar" id="vb3"></div>
+        <div class="voice-bar" id="vb4"></div>
+      </div>
+      <div class="voice-label" id="voiceLabel">МИКРОФОН</div>
+    </div>
+
+    <div class="countdown" id="countdown">
+      <div class="countdown-number" id="countdownNumber">3</div>
+      <button class="countdown-cancel" id="countdownCancel">Отмена</button>
+    </div>
+
+    <div class="top-right-controls">
+      <button class="icon-btn" id="closeStageBtn" aria-label="Назад">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+      </button>
+    </div>
+
+    <div class="side-controls">
+      <button class="icon-btn" data-action="font-down" aria-label="Уменьшить текст">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 7l3 10M6 12h6M14 17l5-14M14 17l-1-3M14 17l1-3M19 3l1 3M19 3l-1 3"/></svg>
+      </button>
+      <button class="icon-btn" data-action="font-up" aria-label="Увеличить текст">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M4 6l4 14M4 13h8M14 20l6-16M14 20l-1-3M14 20l1-3M20 4l1 3M20 4l-1 3"/></svg>
+      </button>
+      <button class="icon-btn" id="restartScrollBtn" aria-label="Начать прокрутку заново">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+      </button>
+    </div>
+
+    <div class="bottom-bar">
+      <div class="speed-cluster">
+        <button class="icon-btn" data-action="speed-down" aria-label="Медленнее">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M5 12h14"/></svg>
+        </button>
+        <div class="speed-label" id="stageSpeedLabel">60</div>
+        <button class="icon-btn" data-action="speed-up" aria-label="Быстрее">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+      </div>
+
+      <button class="record-btn" id="recordBtn" aria-label="Запись">
+        <div class="record-btn-inner"></div>
+      </button>
+
+      <button class="pause-btn" id="pauseScrollBtn" aria-label="Пауза прокрутки">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" id="pauseIcon"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+      </button>
+    </div>
+
+    <div class="perm-fallback" id="permFallback" style="display:none">
+      <h3>Нет доступа к камере</h3>
+      <p>Разрешите доступ к камере и микрофону в настройках браузера, затем обновите страницу.</p>
+      <button class="btn-secondary" style="max-width:200px" onclick="location.reload()">Обновить</button>
+    </div>
+  </div>
+
+  <!-- ============ REVIEW SCREEN ============ -->
+  <div class="review" id="reviewScreen">
+    <h2>Просмотр дубля</h2>
+    <div class="meta" id="reviewMeta">— · —</div>
+    <video class="review-video" id="reviewVideo" controls playsinline></video>
+    <div class="review-actions">
+      <button class="btn-secondary" id="recordAgainBtn">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+        Переснять
+      </button>
+      <button class="btn-primary" id="shareBtn">Сохранить в Фото</button>
+      <button class="btn-secondary" id="downloadBtn">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Скачать файл
+      </button>
+    </div>
+    <button class="btn-secondary" id="reviewBackBtn">Назад</button>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    // ===========================================================
+    // PROMPTO — single-file mobile teleprompter
+    // MIT License — fork freely
+    // ===========================================================
+
+    const $ = (id) => document.getElementById(id);
+    const setupScreen = $('setupScreen');
+    const stage = $('stage');
+    const reviewScreen = $('reviewScreen');
+    const videoPreview = $('videoPreview');
+    const prompterOverlay = $('prompterOverlay');
+    const prompterText = $('prompterText');
+    const scriptInput = $('scriptInput');
+    const cameraSelect = $('cameraSelect');
+    const mirrorToggle = $('mirrorToggle');
+    const selfieMirrorToggle = $('selfieMirrorToggle');
+    const countdownValue = $('countdownValue');
+    const countdownCycleBtn = $('countdownCycleBtn');
+    const startBtn = $('startBtn');
+    const recordBtn = $('recordBtn');
+    const pauseScrollBtn = $('pauseScrollBtn');
+    const pauseIcon = $('pauseIcon');
+    const closeStageBtn = $('closeStageBtn');
+    const restartScrollBtn = $('restartScrollBtn');
+    const recDot = $('recDot');
+    const recTime = $('recTime');
+    const fontSizeValue = $('fontSizeValue');
+    const speedValue = $('speedValue');
+    const stageSpeedLabel = $('stageSpeedLabel');
+    const reviewVideo = $('reviewVideo');
+    const downloadBtn = $('downloadBtn');
+    const shareBtn = $('shareBtn');
+    const reviewBackBtn = $('reviewBackBtn');
+    const recordAgainBtn = $('recordAgainBtn');
+    const reviewMeta = $('reviewMeta');
+    const toastEl = $('toast');
+    const permFallback = $('permFallback');
+    const countdownEl = $('countdown');
+    const countdownNumber = $('countdownNumber');
+    const countdownCancel = $('countdownCancel');
+    const voiceIndicator = $('voiceIndicator');
+    const voiceLabel = $('voiceLabel');
+    const voiceBars = [$('vb1'), $('vb2'), $('vb3'), $('vb4')];
+    const installBanner = $('installBanner');
+    const installBtn = $('installBtn');
+    const installDismiss = $('installDismiss');
+    const installTitle = $('installTitle');
+    const installSub = $('installSub');
+
+    // ----- State -----
+    const state = {
+      fontSize: 32,
+      speed: 60,           // pixels per second
+      mirror: false,
+      selfieMirror: true,
+      cameraFacing: 'user',
+      voiceSync: false,
+      countdown: 3,        // seconds: 0 (off), 3, or 5
+      stream: null,
+      recorder: null,
+      chunks: [],
+      mimeType: '',
+      fileExt: 'webm',
+      recording: false,
+      unsaved: false,
+      recStartTs: 0,
+      recTimerId: null,
+      scrolling: true,
+      scrollY: 0,
+      scrollRaf: null,
+      lastTickTs: 0,
+      blob: null,
+      blobUrl: null,
+      // Voice activity
+      audioCtx: null,
+      analyser: null,
+      analyserData: null,
+      isSpeaking: false,
+      speechHoldUntil: 0,  // grace period — keep "speaking" state for short pauses
+      // Обратный отсчёт
+      countdownTimer: null,
+      countdownActive: false,
+      // PWA install
+      deferredPrompt: null,
+    };
+
+    // ----- Persisted state -----
+    const STORAGE_KEY = 'prompto.v1';
+    function loadPrefs() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+        if (saved.script) scriptInput.value = saved.script;
+        if (saved.fontSize) state.fontSize = saved.fontSize;
+        if (saved.speed) state.speed = saved.speed;
+        if (typeof saved.mirror === 'boolean') state.mirror = saved.mirror;
+        if (typeof saved.selfieMirror === 'boolean') state.selfieMirror = saved.selfieMirror;
+        if (saved.cameraFacing) state.cameraFacing = saved.cameraFacing;
+        if (typeof saved.countdown === 'number') state.countdown = saved.countdown;
+      } catch (e) { /* ignore */ }
+      cameraSelect.value = state.cameraFacing;
+      mirrorToggle.classList.toggle('on', state.mirror);
+      selfieMirrorToggle.classList.toggle('on', state.selfieMirror);
+      updateLabels();
+    }
+    function savePrefs() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          script: scriptInput.value,
+          fontSize: state.fontSize,
+          speed: state.speed,
+          mirror: state.mirror,
+          selfieMirror: state.selfieMirror,
+          cameraFacing: state.cameraFacing,
+          voiceSync: state.voiceSync,
+          countdown: state.countdown,
+        }));
+      } catch (e) {}
+    }
+
+    function updateLabels() {
+      fontSizeValue.textContent = state.fontSize + ' px';
+      speedValue.textContent = state.speed + ' пкс/с';
+      stageSpeedLabel.textContent = state.speed;
+      countdownValue.textContent = state.countdown === 0 ? 'Выкл.' : state.countdown + ' с';
+      prompterText.style.fontSize = state.fontSize + 'px';
+      prompterText.classList.toggle('mirrored', state.mirror);
+      prompterText.style.transform = `translateY(${-state.scrollY}px) ${state.mirror ? 'scaleX(-1)' : ''}`;
+      videoPreview.classList.toggle('no-mirror', !(state.cameraFacing === 'user' && state.selfieMirror));
+    }
+
+    // ----- Settings actions (shared between setup + stage) -----
+    function handleAction(action) {
+      if (action === 'font-up') state.fontSize = Math.min(80, state.fontSize + 4);
+      if (action === 'font-down') state.fontSize = Math.max(16, state.fontSize - 4);
+      if (action === 'speed-up') state.speed = Math.min(200, state.speed + 10);
+      if (action === 'speed-down') state.speed = Math.max(10, state.speed - 10);
+      updateLabels();
+      savePrefs();
+    }
+    document.querySelectorAll('[data-action]').forEach(btn => {
+      btn.addEventListener('click', () => handleAction(btn.dataset.action));
+    });
+
+    mirrorToggle.addEventListener('click', () => {
+      state.mirror = !state.mirror;
+      mirrorToggle.classList.toggle('on', state.mirror);
+      updateLabels();
+      savePrefs();
+    });
+    selfieMirrorToggle.addEventListener('click', () => {
+      state.selfieMirror = !state.selfieMirror;
+      selfieMirrorToggle.classList.toggle('on', state.selfieMirror);
+      updateLabels();
+      savePrefs();
+    });
+    countdownCycleBtn.addEventListener('click', () => {
+      // Cycle: 0 (Off) → 3 → 5 → 0
+      const next = { 0: 3, 3: 5, 5: 0 };
+      state.countdown = next[state.countdown] ?? 3;
+      updateLabels();
+      savePrefs();
+    });
+    cameraSelect.addEventListener('change', () => {
+      state.cameraFacing = cameraSelect.value;
+      savePrefs();
+    });
+    scriptInput.addEventListener('input', savePrefs);
+
+    // ----- Toast -----
+    let toastTimer = null;
+    function toast(msg, ms = 2400) {
+      toastEl.textContent = msg;
+      toastEl.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.remove('show'), ms);
+    }
+
+    // ----- Camera + recorder setup -----
+    function getSupportedMime() {
+      const candidates = [
+        { type: 'video/mp4;codecs=h264,aac', ext: 'mp4' },
+        { type: 'video/mp4', ext: 'mp4' },
+        { type: 'video/webm;codecs=vp9,opus', ext: 'webm' },
+        { type: 'video/webm;codecs=vp8,opus', ext: 'webm' },
+        { type: 'video/webm', ext: 'webm' },
+      ];
+      for (const c of candidates) {
+        if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(c.type)) {
+          return c;
+        }
+      }
+      return { type: '', ext: 'webm' };
+    }
+
+    async function startCamera() {
+      try {
+        const constraints = {
+          video: {
+            facingMode: { ideal: state.cameraFacing },
+            width:  { ideal: 1920 },
+            height: { ideal: 1080 },
+          },
+          audio: { echoCancellation: true, noiseSuppression: true },
+        };
+        const stream = await navigator.mediaDevices.getUserMedia(constraints);
+        state.stream = stream;
+        stream.getTracks().forEach(track => track.addEventListener("ended", () => {
+          if (state.recording) { toast("Камера или микрофон отключены. Дубль остановлен.", 5000); stopRecording(); }
+        }));
+        videoPreview.srcObject = stream;
+        // iOS sometimes needs explicit play
+        try { await videoPreview.play(); } catch (e) {}
+        permFallback.style.display = 'none';
+        // Hook up voice activity detection on the same audio track
+        setupVoiceDetection(stream);
+      } catch (err) {
+        console.error(err);
+        permFallback.style.display = 'flex';
+        toast('Нужен доступ к камере и микрофону');
+      }
+    }
+
+    function stopCamera() {
+      teardownVoiceDetection();
+      if (state.stream) {
+        state.stream.getTracks().forEach(t => t.stop());
+        state.stream = null;
+      }
+    }
+
+    // ----- Voice activity detection -----
+    // Reads RMS amplitude from the live mic stream (no extra perms needed).
+    // Used by the scroll tick when state.voiceSync === true.
+    function setupVoiceDetection(stream) {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        if (state.audioCtx) teardownVoiceDetection();
+
+        const ac = new Ctx();
+        const source = ac.createMediaStreamSource(stream);
+        const analyser = ac.createAnalyser();
+        analyser.fftSize = 1024;
+        analyser.smoothingTimeConstant = 0.7;
+        source.connect(analyser);
+        // NOTE: do NOT connect analyser to ac.destination — we don't want
+        // to play the mic back through speakers (would cause feedback).
+
+        state.audioCtx = ac;
+        state.analyser = analyser;
+        state.analyserData = new Uint8Array(analyser.fftSize);
+
+        // iOS often suspends AudioContext until user gesture
+        if (ac.state === 'suspended') {
+          ac.resume().catch(() => {});
+        }
+      } catch (e) {
+        console.warn('Voice detection unavailable:', e);
+      }
+    }
+
+    function teardownVoiceDetection() {
+      try {
+        if (state.audioCtx) {
+          state.audioCtx.close().catch(() => {});
+        }
+      } catch (e) {}
+      state.audioCtx = null;
+      state.analyser = null;
+      state.analyserData = null;
+      state.isSpeaking = false;
+      voiceIndicator.classList.remove('show', 'speaking');
+    }
+
+    // Threshold tuning:
+    // - 0.018 picks up normal indoor speech reliably
+    // - hold for 500ms after last sound so brief pauses between words don't pause scroll
+    const VOICE_THRESHOLD = 0.018;
+    const VOICE_HOLD_MS = 500;
+
+    function readVoiceLevel() {
+      if (!state.analyser) return { rms: 0, speaking: false };
+      state.analyser.getByteTimeDomainData(state.analyserData);
+      let sum = 0;
+      const data = state.analyserData;
+      for (let i = 0; i < data.length; i++) {
+        const v = (data[i] - 128) / 128;
+        sum += v * v;
+      }
+      const rms = Math.sqrt(sum / data.length);
+      const now = performance.now();
+      if (rms > VOICE_THRESHOLD) {
+        state.speechHoldUntil = now + VOICE_HOLD_MS;
+        state.isSpeaking = true;
+      } else if (now > state.speechHoldUntil) {
+        state.isSpeaking = false;
+      }
+      return { rms, speaking: state.isSpeaking };
+    }
+
+    function updateVoiceIndicator(rms, speaking) {
+      voiceIndicator.classList.toggle('speaking', speaking);
+      voiceLabel.textContent = state.audioCtx && state.audioCtx.state === 'running' ? (speaking ? 'ЕСТЬ ЗВУК' : 'МИКРОФОН') : 'МИКРОФОН НЕДОСТУПЕН';
+      // Animate the four bars at different responsiveness
+      const level = Math.min(1, rms / 0.15);
+      const heights = [
+        Math.max(0.2, level * 0.6),
+        Math.max(0.2, level * 1.0),
+        Math.max(0.2, level * 0.85),
+        Math.max(0.2, level * 0.5),
+      ];
+      voiceBars.forEach((bar, i) => {
+        bar.style.height = (heights[i] * 100) + '%';
+      });
+    }
+
+    // ----- Scroller -----
+    function tick(ts) {
+      if (!state.lastTickTs) state.lastTickTs = ts;
+      const dt = (ts - state.lastTickTs) / 1000;
+      state.lastTickTs = ts;
+
+      const allowScroll = state.scrolling;
+      if (state.analyser) {
+        const { rms, speaking } = readVoiceLevel();
+        updateVoiceIndicator(rms, speaking);
+      } else { voiceLabel.textContent = 'МИКРОФОН НЕДОСТУПЕН'; }
+
+      if (allowScroll) {
+        state.scrollY += state.speed * dt;
+        prompterText.style.transform = `translateY(${-state.scrollY}px) ${state.mirror ? 'scaleX(-1)' : ''}`;
+
+        // stop when fully scrolled past
+        const overlayH = prompterOverlay.clientHeight;
+        const textH = prompterText.scrollHeight;
+        if (state.scrollY > textH + overlayH) {
+          state.scrolling = false;
+          updatePauseIcon();
+        }
+      }
+      state.scrollRaf = requestAnimationFrame(tick);
+    }
+    function startScroller() {
+      cancelAnimationFrame(state.scrollRaf);
+      state.scrollY = 0;
+      state.lastTickTs = 0;
+      state.scrolling = true;
+      updatePauseIcon();
+      state.scrollRaf = requestAnimationFrame(tick);
+    }
+    function stopScroller() {
+      cancelAnimationFrame(state.scrollRaf);
+      state.scrollRaf = null;
+    }
+    function togglePauseScroll() {
+      state.scrolling = !state.scrolling;
+      state.lastTickTs = 0;
+      updatePauseIcon();
+    }
+    function updatePauseIcon() {
+      if (state.scrolling) {
+        // show pause icon (two bars)
+        pauseIcon.innerHTML = '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>';
+      } else {
+        // show play icon
+        pauseIcon.innerHTML = '<polygon points="7,5 19,12 7,19"/>';
+      }
+    }
+
+    // ----- Recording -----
+    function fmtTime(seconds) {
+      const m = Math.floor(seconds / 60).toString().padStart(2, '0');
+      const s = Math.floor(seconds % 60).toString().padStart(2, '0');
+      return `${m}:${s}`;
+    }
+    function startRecTimer() {
+      state.recStartTs = Date.now();
+      recTime.textContent = '00:00';
+      state.recTimerId = setInterval(() => {
+        const elapsed = (Date.now() - state.recStartTs) / 1000;
+        recTime.textContent = fmtTime(elapsed);
+      }, 250);
+    }
+    function stopRecTimer() {
+      clearInterval(state.recTimerId);
+      state.recTimerId = null;
+    }
+
+    function startRecordingNow() {
+      if (!state.stream) {
+        toast('Камера ещё не готова');
+        return;
+      }
+      const mime = getSupportedMime();
+      state.mimeType = mime.type;
+      state.fileExt = mime.ext;
+      state.chunks = [];
+
+      try {
+        state.recorder = mime.type
+          ? new MediaRecorder(state.stream, { mimeType: mime.type })
+          : new MediaRecorder(state.stream);
+      } catch (e) {
+        console.error(e);
+        toast('Запись не поддерживается в этом браузере');
+        return;
+      }
+
+      state.recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) state.chunks.push(e.data);
+      };
+      state.recorder.onstop = () => {
+        state.recording = false; recordBtn.classList.remove("recording"); recDot.classList.add("idle"); stopRecTimer();
+        const actualType = state.recorder.mimeType || state.mimeType || "video/webm";
+        state.fileExt = actualType.includes("mp4") ? "mp4" : "webm";
+        const blob = new Blob(state.chunks, { type: actualType });
+        state.blob = blob;
+        state.unsaved = blob.size > 0;
+        if (!blob.size) { toast("Не удалось получить видео. Попробуйте записать снова.", 5000); leaveStage(); return; }
+        if (state.blobUrl) URL.revokeObjectURL(state.blobUrl);
+        state.blobUrl = URL.createObjectURL(blob);
+        showReview();
+      };
+      state.recorder.onerror = (e) => {
+        console.error(e);
+        toast('Ошибка записи. Попробуем сохранить записанное.', 6000);
+        if (state.recorder.state !== 'inactive') stopRecording();
+      };
+
+      try { state.recorder.start(1000); } catch (e) { toast("Не удалось начать запись. Проверьте камеру и микрофон.", 5000); return; }
+      state.recording = true;
+      recordBtn.classList.add('recording');
+      recDot.classList.remove('idle');
+      startRecTimer();
+
+      // Начать прокрутку заново on record start so reading aligns with recording
+      state.scrollY = 0;
+      state.lastTickTs = 0;
+      state.scrolling = true;
+      updatePauseIcon();
+    }
+
+    // Public entry point — applies countdown if configured
+    function startRecording() {
+      if (state.countdown > 0) {
+        runCountdown(state.countdown, startRecordingNow);
+      } else {
+        startRecordingNow();
+      }
+    }
+
+    function runCountdown(seconds, onComplete) {
+      if (state.countdownActive) return;
+      state.countdownActive = true;
+      countdownEl.classList.add('active');
+
+      let n = seconds;
+      const renderTick = () => {
+        if (!state.countdownActive) return;
+        if (n > 0) {
+          countdownNumber.textContent = String(n);
+          countdownNumber.classList.remove('go');
+          // re-trigger animation
+          countdownNumber.style.animation = 'none';
+          countdownNumber.offsetHeight; // reflow
+          countdownNumber.style.animation = '';
+          n -= 1;
+          state.countdownTimer = setTimeout(renderTick, 1000);
+        } else {
+          // GO! flash, then start
+          countdownNumber.textContent = 'НАЧАЛИ';
+          countdownNumber.classList.add('go');
+          state.countdownTimer = setTimeout(() => {
+            countdownEl.classList.remove('active');
+            state.countdownActive = false;
+            onComplete && onComplete();
+          }, 500);
+        }
+      };
+      renderTick();
+    }
+
+    function cancelCountdown() {
+      if (!state.countdownActive) return;
+      clearTimeout(state.countdownTimer);
+      state.countdownTimer = null;
+      state.countdownActive = false;
+      countdownEl.classList.remove('active');
+    }
+
+    function stopRecording() {
+      if (state.recorder && state.recorder.state !== 'inactive') {
+        state.recorder.stop();
+      }
+      state.recording = false;
+      recordBtn.classList.remove('recording');
+      recDot.classList.add('idle');
+      stopRecTimer();
+    }
+
+    // ----- Screen transitions -----
+    async function goToStage() {
+      if (!scriptInput.value.trim()) {
+        toast('Сначала добавьте текст');
+        return;
+      }
+      // populate prompter text
+      prompterText.textContent = scriptInput.value;
+
+      setupScreen.style.display = 'none';
+      stage.classList.add('active');
+
+      // try lock orientation portrait if supported (best-effort)
+      try {
+        if (screen.orientation && screen.orientation.lock) {
+          screen.orientation.lock('portrait').catch(() => {});
+        }
+      } catch (e) {}
+
+      await startCamera();
+
+      // wake lock to keep screen on while recording
+      requestWakeLock();
+
+      voiceIndicator.classList.add('show');
+
+      // start the scroller (idle, scrolling = true but not recording)
+      startScroller();
+    }
+
+    function leaveStage() {
+      cancelCountdown();
+      if (state.recording) { stopRecording(); return; }
+      stopScroller();
+      stopCamera();
+      releaseWakeLock();
+      voiceIndicator.classList.remove('show', 'speaking');
+      stage.classList.remove('active');
+      reviewScreen.classList.remove('active');
+      setupScreen.style.display = 'flex';
+    }
+
+    function showReview() {
+      stopScroller();
+      stopCamera();
+      releaseWakeLock();
+      stage.classList.remove('active');
+      reviewVideo.src = state.blobUrl;
+      reviewMeta.textContent = `${state.fileExt.toUpperCase()} · ${(state.blob.size / (1024 * 1024)).toFixed(1)} MB · ${recTime.textContent}`;
+      reviewScreen.classList.add('active');
+    }
+
+    // ----- Wake lock (keep screen awake) -----
+    let wakeLock = null;
+    async function requestWakeLock() {
+      try {
+        if ('wakeLock' in navigator) {
+          wakeLock = await navigator.wakeLock.request('screen');
+        }
+      } catch (e) {}
+    }
+    function releaseWakeLock() {
+      if (wakeLock) { try { wakeLock.release(); } catch(e) {} wakeLock = null; }
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') { cancelCountdown(); if (state.recording) stopRecording(); }
+      if (document.visibilityState === 'visible' && stage.classList.contains('active') && !wakeLock) {
+        requestWakeLock();
+      }
+    });
+
+    // ----- Wire up handlers -----
+    startBtn.addEventListener('click', goToStage);
+    closeStageBtn.addEventListener('click', leaveStage);
+    pauseScrollBtn.addEventListener('click', togglePauseScroll);
+    restartScrollBtn.addEventListener('click', () => {
+      state.scrollY = 0;
+      state.lastTickTs = 0;
+      state.scrolling = true;
+      updatePauseIcon();
+    });
+    recordBtn.addEventListener('click', () => {
+      if (state.countdownActive) {
+        // Tapping record during countdown cancels it
+        cancelCountdown();
+        return;
+      }
+      if (state.recording) stopRecording();
+      else startRecording();
+    });
+    countdownCancel.addEventListener('click', cancelCountdown);
+    function discardTake() {
+      if (state.unsaved && !confirm('Дубль может быть не сохранён. Удалить его?')) return false;
+      state.unsaved = false;
+      reviewVideo.pause(); reviewVideo.removeAttribute('src'); reviewVideo.load();
+      if (state.blobUrl) URL.revokeObjectURL(state.blobUrl);
+      state.blobUrl = null; state.blob = null;
+      reviewScreen.classList.remove('active');
+      return true;
+    }
+    window.addEventListener('beforeunload', e => { if (state.unsaved || state.recording) { e.preventDefault(); e.returnValue = ''; } });
+    reviewBackBtn.addEventListener('click', () => { if (discardTake()) leaveStage(); });
+    shareBtn.addEventListener('click', async () => {
+      if (!state.blob) return;
+      const file = new File([state.blob], `sufler-${Date.now()}.${state.fileExt}`, {type: state.blob.type});
+      if (!navigator.share || !navigator.canShare || !navigator.canShare({files: [file]})) { toast('Системная отправка видео недоступна. Используйте «Скачать файл».', 5000); return; }
+      try { await navigator.share({files: [file]}); } catch (e) { if (e.name !== 'AbortError') toast('Не удалось открыть отправку. Попробуйте скачать файл.', 5000); }
+    });
+    recordAgainBtn.addEventListener('click', () => {
+      if (!discardTake()) return;
+      goToStage();
+    });
+    downloadBtn.addEventListener('click', () => {
+      if (!state.blob) return;
+      const a = document.createElement('a');
+      a.href = state.blobUrl;
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      a.download = `prompto-${stamp}.${state.fileExt}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      toast('Файл отправлен в Загрузки');
+    });
+
+    // tap on prompter to pause/resume too
+    prompterOverlay.addEventListener('click', (e) => {
+      // ignore clicks bubbling from controls
+      if (e.target.closest('.bottom-bar') || e.target.closest('.side-controls') || e.target.closest('.top-right-controls')) return;
+      togglePauseScroll();
+    });
+
+    // ============ PWA INSTALL ============
+    const INSTALL_DISMISSED_KEY = 'prompto.installDismissed';
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+    const isStandalone =
+      window.navigator.standalone === true ||
+      window.matchMedia('(display-mode: standalone)').matches;
+
+    function showInstallBanner() {
+      if (isStandalone) return;
+      if (localStorage.getItem(INSTALL_DISMISSED_KEY) === '1') return;
+      installBanner.classList.add('show');
+    }
+
+    // Chrome / Edge / Android flow — beforeinstallprompt
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      state.deferredPrompt = e;
+      installTitle.textContent = 'Установить суфлёр';
+      installSub.textContent = 'Добавьте на экран «Домой» для работы офлайн';
+      installBtn.style.display = '';
+      installBtn.textContent = 'Установить';
+      showInstallBanner();
+    });
+
+    installBtn.addEventListener('click', async () => {
+      if (state.deferredPrompt) {
+        state.deferredPrompt.prompt();
+        const { outcome } = await state.deferredPrompt.userChoice;
+        state.deferredPrompt = null;
+        if (outcome === 'accepted') {
+          installBanner.classList.remove('show');
+        }
+      } else if (isIOS) {
+        // iOS doesn't expose beforeinstallprompt — show instructions
+        installTitle.textContent = 'Установка на iPhone';
+        installSub.textContent = 'Нажмите «Поделиться», затем «На экран Домой»';
+        installBtn.style.display = 'none';
+      }
+    });
+
+    installDismiss.addEventListener('click', () => {
+      installBanner.classList.remove('show');
+      localStorage.setItem(INSTALL_DISMISSED_KEY, '1');
+    });
+
+    window.addEventListener('appinstalled', () => {
+      installBanner.classList.remove('show');
+      toast('Установлено! Откройте с экрана «Домой».');
+    });
+
+    // iOS-specific banner (no beforeinstallprompt available)
+    if (isIOS && !isStandalone) {
+      installTitle.textContent = 'Установить суфлёр';
+      installSub.textContent = 'Нажмите «Поделиться» → «На экран Домой»';
+      installBtn.textContent = 'Как';
+      showInstallBanner();
+    }
+
+    // ============ SERVICE WORKER ============
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch((err) => {
+          console.warn('SW registration failed:', err);
+        });
+      });
+    }
+
+    // ----- Init -----
+    loadPrefs();
+
+    // sanity: warn if served over http
+    if (location.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(location.hostname)) {
+      toast('Для камеры откройте сайт по защищённому соединению HTTPS', 4000);
+    }
+  </script>
+</body>
+</html>
