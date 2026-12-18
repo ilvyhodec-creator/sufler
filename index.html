@@ -431,6 +431,9 @@
       color: var(--amber-soft);
     }
     .review .meta {
+      text-align: center;
+      line-height: 1.6;
+      white-space: pre-line;
       font-family: ui-monospace, "SF Mono", Menlo, monospace;
       font-size: 11px;
       color: var(--text-dim);
@@ -776,6 +779,10 @@
       </div>
     </div>
 
+    <select id="fpsSelect" class="select-camera" aria-label="Частота кадров">
+      <option value="60">60 кадр/с · если доступно</option>
+      <option value="30">30 кадр/с · обычная запись</option>
+    </select>
     <select id="cameraSelect" class="select-camera">
       <option value="user">Передняя камера</option>
       <option value="environment">Задняя камера</option>
@@ -803,6 +810,7 @@
     <div class="rec-indicator">
       <div class="rec-dot idle" id="recDot"></div>
       <div class="rec-time" id="recTime">00:00</div>
+      <small id="cameraRate" style="position:absolute;top:100%;left:0;padding:4px 8px;background:#0009;border-radius:8px;white-space:nowrap"></small>
     </div>
 
     <div class="voice-indicator" id="voiceIndicator">
@@ -887,6 +895,7 @@
 
   <div class="toast" id="toast"></div>
 
+  <script src="./cadence.js"></script>
   <script>
     // ===========================================================
     // PROMPTO — single-file mobile teleprompter
@@ -902,6 +911,8 @@
     const prompterText = $('prompterText');
     const scriptInput = $('scriptInput');
     const cameraSelect = $('cameraSelect');
+    const fpsSelect = $('fpsSelect');
+    fpsSelect.addEventListener('change', savePrefs);
     const mirrorToggle = $('mirrorToggle');
     const selfieMirrorToggle = $('selfieMirrorToggle');
     const countdownValue = $('countdownValue');
@@ -979,6 +990,7 @@
     function loadPrefs() {
       try {
         const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+        if (saved.fps === 30) fpsSelect.value = '30';
         if (saved.script) scriptInput.value = saved.script;
         if (saved.fontSize) state.fontSize = saved.fontSize;
         if (saved.speed) state.speed = saved.speed;
@@ -1001,6 +1013,7 @@
           mirror: state.mirror,
           selfieMirror: state.selfieMirror,
           cameraFacing: state.cameraFacing,
+          fps: Number(fpsSelect.value),
           voiceSync: state.voiceSync,
           countdown: state.countdown,
         }));
@@ -1082,17 +1095,36 @@
       return { type: '', ext: 'webm' };
     }
 
+    let cameraRequest = 0;
     async function startCamera() {
+      const request = ++cameraRequest;
+      $('cameraRate').textContent = 'Подключение…';
+      const fps = Number(fpsSelect.value);
       try {
         const constraints = {
           video: {
             facingMode: { ideal: state.cameraFacing },
             width:  { ideal: 1920 },
             height: { ideal: 1080 },
+            frameRate: fps === 60 ? {min: 59, ideal: 60, max: 60} : {ideal: 30, max: 30},
           },
           audio: { echoCancellation: true, noiseSuppression: true },
         };
-        const stream = await navigator.mediaDevices.getUserMedia(constraints);
+        let stream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia(constraints);
+        } catch (err) {
+          if (request !== cameraRequest) return;
+          if (!['OverconstrainedError','NotFoundError','TypeError'].includes(err.name)) throw err;
+          constraints.video.frameRate = {ideal:30};
+          stream = await navigator.mediaDevices.getUserMedia(constraints);
+        }
+        if (request !== cameraRequest) { stream.getTracks().forEach(t => t.stop()); return; }
+        const settings = stream.getVideoTracks()[0].getSettings?.() || {};
+        const rate = settings.frameRate;
+        $('cameraRate').textContent = rate ? Math.round(rate)+' кадр/с' : 'Авто';
+        if (rate && fps === 60 && rate < 59)
+          toast('60 кадр/с недоступны. Камера выбрала '+Math.round(rate)+' кадр/с.', 5000);
         state.stream = stream;
         stream.getTracks().forEach(track => track.addEventListener("ended", () => {
           if (state.recording) { toast("Камера или микрофон отключены. Дубль остановлен.", 5000); stopRecording(); }
@@ -1100,10 +1132,12 @@
         videoPreview.srcObject = stream;
         // iOS sometimes needs explicit play
         try { await videoPreview.play(); } catch (e) {}
+        if (request !== cameraRequest) return;
         permFallback.style.display = 'none';
         // Hook up voice activity detection on the same audio track
         setupVoiceDetection(stream);
       } catch (err) {
+        if (request !== cameraRequest) return;
         console.error(err);
         permFallback.style.display = 'flex';
         toast('Нужен доступ к камере и микрофону');
@@ -1111,6 +1145,7 @@
     }
 
     function stopCamera() {
+      cameraRequest++;
       teardownVoiceDetection();
       if (state.stream) {
         state.stream.getTracks().forEach(t => t.stop());
@@ -1299,17 +1334,31 @@
       state.recorder.ondataavailable = (e) => {
         if (e.data && e.data.size > 0) state.chunks.push(e.data);
       };
-      state.recorder.onstop = () => {
+      state.recorder.onstop = async () => {
+        setProcessing(true);
         state.recording = false; recordBtn.classList.remove("recording"); recDot.classList.add("idle"); stopRecTimer();
         const actualType = state.recorder.mimeType || state.mimeType || "video/webm";
         state.fileExt = actualType.includes("mp4") ? "mp4" : "webm";
         const blob = new Blob(state.chunks, { type: actualType });
         state.blob = blob;
         state.unsaved = blob.size > 0;
-        if (!blob.size) { toast("Не удалось получить видео. Попробуйте записать снова.", 5000); leaveStage(); return; }
+        state.chunks = [];
+        if (!blob.size) { setProcessing(false); toast("Не удалось получить видео. Попробуйте записать снова.", 5000); leaveStage(); return; }
+        stopScroller();
+        stopCamera();
+        $('cameraRate').textContent = 'Подготовка видео…';
+        let label = 'Исходное видео · частота не проверена';
+        try {
+          if (state.fileExt === 'mp4') {
+            const take = await smoothTake(blob);
+            state.blob = take.blob;
+            label = take.label;
+          }
+        } catch (err) { console.warn('Сохранён исходный дубль', err); }
+        setProcessing(false);
         if (state.blobUrl) URL.revokeObjectURL(state.blobUrl);
-        state.blobUrl = URL.createObjectURL(blob);
-        showReview();
+        state.blobUrl = URL.createObjectURL(state.blob);
+        showReview(label);
       };
       state.recorder.onerror = (e) => {
         console.error(e);
@@ -1317,7 +1366,7 @@
         if (state.recorder.state !== 'inactive') stopRecording();
       };
 
-      try { state.recorder.start(1000); } catch (e) { toast("Не удалось начать запись. Проверьте камеру и микрофон.", 5000); return; }
+      try { state.recorder.start(5000); } catch (e) { toast("Не удалось начать запись. Проверьте камеру и микрофон.", 5000); return; }
       state.recording = true;
       recordBtn.classList.add('recording');
       recDot.classList.remove('idle');
@@ -1378,8 +1427,12 @@
       countdownEl.classList.remove('active');
     }
 
+    function setProcessing(busy) {
+      recordBtn.disabled = closeStageBtn.disabled = busy;
+    }
     function stopRecording() {
       if (state.recorder && state.recorder.state !== 'inactive') {
+        setProcessing(true);
         state.recorder.stop();
       }
       state.recording = false;
@@ -1408,6 +1461,7 @@
       } catch (e) {}
 
       await startCamera();
+      if (!stage.classList.contains('active') || !state.stream) return;
 
       // wake lock to keep screen on while recording
       requestWakeLock();
@@ -1430,13 +1484,15 @@
       setupScreen.style.display = 'flex';
     }
 
-    function showReview() {
-      stopScroller();
-      stopCamera();
+    function showReview(label) {
       releaseWakeLock();
       stage.classList.remove('active');
       reviewVideo.src = state.blobUrl;
+      reviewVideo.onloadedmetadata = () => {
+        if (reviewVideo.videoWidth) reviewMeta.textContent += ' · '+reviewVideo.videoWidth+'×'+reviewVideo.videoHeight;
+      };
       reviewMeta.textContent = `${state.fileExt.toUpperCase()} · ${(state.blob.size / (1024 * 1024)).toFixed(1)} MB · ${recTime.textContent}`;
+      reviewMeta.textContent += '\n'+label;
       reviewScreen.classList.add('active');
     }
 
