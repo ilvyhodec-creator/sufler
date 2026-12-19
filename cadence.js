@@ -117,6 +117,6 @@ async function smoothTake(blob) {
   parts.push(blob.slice(copied));
   const result = new Blob(parts,{type:blob.type});
   check(result.size === blob.size);
-  return {blob:result,label:fps+' кадр/с · ровный ритм'};
+  return {blob:result,measured,label:fps+' кадр/с · ровный ритм'};
 }
 if (typeof module !== 'undefined') module.exports = smoothTake;

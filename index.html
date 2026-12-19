@@ -780,7 +780,7 @@
     </div>
 
     <select id="fpsSelect" class="select-camera" aria-label="Частота кадров">
-      <option value="60">60 кадр/с · если доступно</option>
+      <option value="60">60 кадр/с · до 4K</option>
       <option value="30">30 кадр/с · обычная запись</option>
     </select>
     <select id="cameraSelect" class="select-camera">
@@ -895,7 +895,8 @@
 
   <div class="toast" id="toast"></div>
 
-  <script src="./cadence.js"></script>
+  <script src="./camera-mode.js"></script>
+  <script src="./cadence.js?v=3"></script>
   <script>
     // ===========================================================
     // PROMPTO — single-file mobile teleprompter
@@ -1098,6 +1099,7 @@
     let cameraRequest = 0;
     async function startCamera() {
       const request = ++cameraRequest;
+      recordBtn.disabled = true;
       $('cameraRate').textContent = 'Подключение…';
       const fps = Number(fpsSelect.value);
       try {
@@ -1120,11 +1122,6 @@
           stream = await navigator.mediaDevices.getUserMedia(constraints);
         }
         if (request !== cameraRequest) { stream.getTracks().forEach(t => t.stop()); return; }
-        const settings = stream.getVideoTracks()[0].getSettings?.() || {};
-        const rate = settings.frameRate;
-        $('cameraRate').textContent = rate ? Math.round(rate)+' кадр/с' : 'Авто';
-        if (rate && fps === 60 && rate < 59)
-          toast('60 кадр/с недоступны. Камера выбрала '+Math.round(rate)+' кадр/с.', 5000);
         state.stream = stream;
         stream.getTracks().forEach(track => track.addEventListener("ended", () => {
           if (state.recording) { toast("Камера или микрофон отключены. Дубль остановлен.", 5000); stopRecording(); }
@@ -1133,6 +1130,20 @@
         // iOS sometimes needs explicit play
         try { await videoPreview.play(); } catch (e) {}
         if (request !== cameraRequest) return;
+        const track = stream.getVideoTracks()[0];
+        if (fps === 60 && typeof tuneCamera === 'function') {
+          $('cameraRate').textContent = 'Проверяем 60 кадр/с…';
+          try { await tuneCamera(track, () => request === cameraRequest && track.readyState === 'live'); }
+          catch (err) { console.warn('Оставлены настройки камеры',err); }
+        }
+        if (request !== cameraRequest) return;
+        const {frameRate:rate,width,height} = track.getSettings?.() || {};
+        const side = Math.min(width,height);
+        const resolution = side ? (side === 2160 ? '4K' : side+'p')+' · ' : '';
+        $('cameraRate').textContent = resolution+(rate ? Math.round(rate)+' кадр/с' : 'Авто');
+        if (rate && fps === 60 && rate < 59)
+          toast('После проверки камера выбрала '+Math.round(rate)+' кадр/с.', 4500);
+        recordBtn.disabled = false;
         permFallback.style.display = 'none';
         // Hook up voice activity detection on the same audio track
         setupVoiceDetection(stream);
@@ -1353,6 +1364,8 @@
             const take = await smoothTake(blob);
             state.blob = take.blob;
             label = take.label;
+            if (take.measured && fpsSelect.value === '60')
+              label = 'До обработки '+take.measured.toFixed(1)+' кадр/с\n'+label;
           }
         } catch (err) { console.warn('Сохранён исходный дубль', err); }
         setProcessing(false);

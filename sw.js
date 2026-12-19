@@ -1,5 +1,5 @@
-const CACHE = 'sufler-v2';
-const ASSETS = ['./', './index.html', './cadence.js', './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './LICENSE'];
+const CACHE = 'sufler-v3';
+const ASSETS = ['./', './index.html', './camera-mode.js', './cadence.js?v=3', './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './LICENSE'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)).then(() => self.skipWaiting()));
 });
