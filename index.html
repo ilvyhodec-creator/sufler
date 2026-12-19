@@ -698,6 +698,17 @@
       letter-spacing: 0.05em;
     }
     .cycle-btn:active { background: var(--border); }
+    .setting.effect {grid-column:1/-1}
+    .effect strong {font-size:15px;font-weight:600}
+    .effect p {font-size:13px;color:var(--text-dim);line-height:1.4;margin:4px 0 0}
+    #processing[open] {margin:auto;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:20px;width:min(90vw,380px);padding:24px}
+    #processing::backdrop {background:rgba(0,0,0,.9)}
+    #processing progress {width:100%;accent-color:var(--amber);margin:15px 0}
+    #processing p {font-size:14px;color:var(--text-dim);margin-bottom:20px}
+    #skipEffects {width:100%}
+    .review {overflow-y:auto}
+    .review-video {min-height:150px}
+    .setup > * {flex-shrink:0}
   </style>
 </head>
 <body>
@@ -770,12 +781,19 @@
         <div class="label" style="margin-top: 8px; font-size: 9px">Для внешнего зеркального суфлёра</div>
       </div>
 
-      <div class="setting">
+      <div class="setting effect">
         <div class="setting-row">
-          <span class="label" style="margin: 0">Зеркало для селфи</span>
-          <button class="toggle on" id="selfieMirrorToggle" aria-label="Отразить изображение камеры"></button>
+          <strong>Стабилизация</strong>
+          <button class="toggle on" id="stableToggle" role="switch" aria-checked="true" aria-label="Стабилизация"></button>
         </div>
-        <div class="label" style="margin-top: 8px; font-size: 9px">Привычный вид предпросмотра</div>
+        <p>Сглаживает дрожание рук после записи. Кадр станет примерно на 10% крупнее.</p>
+      </div>
+      <div class="setting effect">
+        <div class="setting-row">
+          <strong>Зеркало для селфи</strong>
+          <button class="toggle on" id="selfieMirrorToggle" role="switch" aria-checked="true" aria-label="Зеркало для селфи"></button>
+        </div>
+        <p>Отражает слева направо на экране и в записи с передней камеры.</p>
       </div>
     </div>
 
@@ -893,6 +911,12 @@
     <button class="btn-secondary" id="reviewBackBtn">Назад</button>
   </div>
 
+  <dialog id="processing" aria-labelledby="jobTitle">
+    <strong id="jobTitle">Подготовка видео</strong>
+    <progress id="jobBar" max="100" value="0" aria-label="Ход обработки"></progress>
+    <p>Оставьте суфлёр открытым. Видео обрабатывается на этом устройстве.</p>
+    <button class="btn-secondary" id="skipEffects">Продолжить без эффектов</button>
+  </dialog>
   <div class="toast" id="toast"></div>
 
   <script src="./camera-mode.js"></script>
@@ -955,6 +979,7 @@
       speed: 60,           // pixels per second
       mirror: false,
       selfieMirror: true,
+      stable: true,
       cameraFacing: 'user',
       voiceSync: false,
       countdown: 3,        // seconds: 0 (off), 3, or 5
@@ -996,6 +1021,7 @@
         if (saved.fontSize) state.fontSize = saved.fontSize;
         if (saved.speed) state.speed = saved.speed;
         if (typeof saved.mirror === 'boolean') state.mirror = saved.mirror;
+        if (typeof saved.stable === 'boolean') state.stable = saved.stable;
         if (typeof saved.selfieMirror === 'boolean') state.selfieMirror = saved.selfieMirror;
         if (saved.cameraFacing) state.cameraFacing = saved.cameraFacing;
         if (typeof saved.countdown === 'number') state.countdown = saved.countdown;
@@ -1013,6 +1039,7 @@
           speed: state.speed,
           mirror: state.mirror,
           selfieMirror: state.selfieMirror,
+          stable: state.stable,
           cameraFacing: state.cameraFacing,
           fps: Number(fpsSelect.value),
           voiceSync: state.voiceSync,
@@ -1022,6 +1049,9 @@
     }
 
     function updateLabels() {
+      $('stableToggle').classList.toggle('on',state.stable);
+      $('stableToggle').setAttribute('aria-checked',String(state.stable));
+      selfieMirrorToggle.setAttribute('aria-checked',String(state.selfieMirror));
       fontSizeValue.textContent = state.fontSize + ' px';
       speedValue.textContent = state.speed + ' пкс/с';
       stageSpeedLabel.textContent = state.speed;
@@ -1029,7 +1059,8 @@
       prompterText.style.fontSize = state.fontSize + 'px';
       prompterText.classList.toggle('mirrored', state.mirror);
       prompterText.style.transform = `translateY(${-state.scrollY}px) ${state.mirror ? 'scaleX(-1)' : ''}`;
-      videoPreview.classList.toggle('no-mirror', !(state.cameraFacing === 'user' && state.selfieMirror));
+      const side = state.stream?.getVideoTracks()[0]?.getSettings?.().facingMode || state.cameraFacing;
+      videoPreview.classList.toggle('no-mirror', !(side === 'user' && state.selfieMirror));
     }
 
     // ----- Settings actions (shared between setup + stage) -----
@@ -1051,6 +1082,11 @@
       updateLabels();
       savePrefs();
     });
+    $('stableToggle').addEventListener('click', () => {
+      state.stable = !state.stable;
+      updateLabels();
+      savePrefs();
+    });
     selfieMirrorToggle.addEventListener('click', () => {
       state.selfieMirror = !state.selfieMirror;
       selfieMirrorToggle.classList.toggle('on', state.selfieMirror);
@@ -1066,6 +1102,7 @@
     });
     cameraSelect.addEventListener('change', () => {
       state.cameraFacing = cameraSelect.value;
+      updateLabels();
       savePrefs();
     });
     scriptInput.addEventListener('input', savePrefs);
@@ -1126,6 +1163,7 @@
         stream.getTracks().forEach(track => track.addEventListener("ended", () => {
           if (state.recording) { toast("Камера или микрофон отключены. Дубль остановлен.", 5000); stopRecording(); }
         }));
+        updateLabels();
         videoPreview.srcObject = stream;
         // iOS sometimes needs explicit play
         try { await videoPreview.play(); } catch (e) {}
@@ -1327,6 +1365,8 @@
         toast('Камера ещё не готова');
         return;
       }
+      const actualSide = state.stream.getVideoTracks()[0]?.getSettings?.().facingMode || state.cameraFacing;
+      const mirror = actualSide === 'user' && state.selfieMirror;
       const mime = getSupportedMime();
       state.mimeType = mime.type;
       state.fileExt = mime.ext;
@@ -1368,6 +1408,9 @@
               label = 'До обработки '+take.measured.toFixed(1)+' кадр/с\n'+label;
           }
         } catch (err) { console.warn('Сохранён исходный дубль', err); }
+        if (state.stable || mirror) {
+          label += '\n'+await applyEffects(state.stable,mirror);
+        }
         setProcessing(false);
         if (state.blobUrl) URL.revokeObjectURL(state.blobUrl);
         state.blobUrl = URL.createObjectURL(state.blob);
@@ -1438,6 +1481,42 @@
       state.countdownTimer = null;
       state.countdownActive = false;
       countdownEl.classList.remove('active');
+    }
+
+    async function applyEffects(stable,mirror) {
+      const dialog=$('processing'), ctrl=new AbortController();
+      const cancel=()=>ctrl.abort();
+      let last=-1;
+      const progress=(phase,fraction)=>{
+        const value=Math.max(0,Math.min(99,Math.floor(fraction*100)));
+        if(value===last || ctrl.signal.aborted)return;
+        last=value;
+        $('jobTitle').textContent=phase+' · '+value+'%';
+        $('jobBar').value=value;
+      };
+      try {
+        if(state.fileExt!=='mp4'||!window.VideoEncoder||!window.VideoDecoder)
+          return 'Без эффектов · обработка недоступна';
+        dialog.showModal();
+        $('skipEffects').onclick=cancel;
+        dialog.oncancel=cancel;
+        progress('Подготовка видео',0);
+        const source=state.blob;
+        const skipped=new Promise(resolve=>ctrl.signal.addEventListener('abort',()=>resolve(null),{once:true}));
+        const render=import('./effects.mjs').then(({processTake})=>
+          processTake(source,{stable,mirror,signal:ctrl.signal,progress}));
+        const result=await Promise.race([render,skipped]);
+        if(!result)return 'Без эффектов · обработка отменена';
+        state.blob=result;
+        return [stable&&'Стабилизация',mirror&&'Зеркало'].filter(Boolean).join(' · ');
+      } catch(err) {
+        console.warn('Сохранён дубль без эффектов',err);
+        return 'Без эффектов · обработка не удалась';
+      } finally {
+        $('skipEffects').onclick=null;
+        dialog.oncancel=null;
+        if(dialog.open)dialog.close();
+      }
     }
 
     function setProcessing(busy) {
