@@ -23,7 +23,7 @@ async function smoothTake(blob) {
     check(list.length === 1);
     return list[0];
   }
-  let id, scale, first, last, count = 0, maxError = 0;
+  let id, scale, first, last, count = 0, maxError = 0, pendingBoundary = false;
   const fragments = [], samples = [], parts = [];
   let copied = 0;
   for (let p = 0; p < blob.size;) {
@@ -78,7 +78,17 @@ async function smoothTake(blob) {
               const offset = f&256 ? at : def;
               check(offset !== null);
               const duration = v.getUint32(offset);
-              check(duration && (!count || time >= last));
+              // Safari may write -1 as UINT32_MAX on the last frame of a
+              // fragment. Accept only an independently confirmed one-tick
+              // overlap at the next video tfdt. Keep the global drift guard.
+              if (pendingBoundary) {
+                check(count === fragments[fragments.length-1].count && time === last-1);
+              } else {
+                check(!count || time >= last);
+              }
+              check(duration > 0);
+              pendingBoundary = duration === 0xffffffff;
+              if (pendingBoundary) check(scale === 600 && (f & 256) && i === n-1);
               samples.push({v,offset,time});
               last = time;
               time += duration;
@@ -90,7 +100,7 @@ async function smoothTake(blob) {
     }
     p += size;
   }
-  check(count >= 2 && last > first);
+  check(!pendingBoundary && count >= 2 && last > first);
   const measured = (count-1)*scale/(last-first);
   const fps = measured > 45 ? 60 : 30;
   const raw = {blob,label:measured.toFixed(1)+' кадр/с · исходный ритм'};

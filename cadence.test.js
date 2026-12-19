@@ -34,3 +34,20 @@ test('При скачке в 100 мс оставляем исходник',async
 test('Неизвестный контейнер отклонён',async()=>{
   await assert.rejects(smooth(new Blob([box('xxxx')])));
 });
+
+function overlap(gap=-1, last=0xffffffff) {
+  const track=box('trak',box('tkhd',0,0,0,2),
+    box('mdia',box('mdhd',0,0,0,600),box('hdlr',0,0,Buffer.from('vide'))));
+  const fragment=(t,d)=>box('moof',box('traf',box('tfhd',0x20008,2,10),
+    box('tfdt',0,t),box('trun',0,29),box('trun',256,1,d)));
+  return new Blob([box('moov',box('mvex'),track),fragment(26,last),fragment(316+gap,10)]);
+}
+test('Исправляем подтверждённый сдвиг −1/600 с между фрагментами',async()=>{
+  const result=await smooth(overlap());
+  assert.equal(result.label,'60 кадр/с · ровный ритм');
+  assert.deepEqual(await result.blob.arrayBuffer(),await overlap(10,10).arrayBuffer());
+});
+test('Другие сдвиги и неподтверждённое переполнение отклоняются',async()=>{
+  for (const input of [overlap(-2),overlap(-1,10),overlap(10)])
+    await assert.rejects(smooth(input));
+});
