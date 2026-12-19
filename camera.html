@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Суфлёр · Проверка камер</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:24px 18px 60px;background:#101010;color:#faf6ea;font:16px/1.45 system-ui;max-width:540px}
+a,small{color:#ffc15d}h1{font-size:29px;line-height:1.15;letter-spacing:-.7px}p{color:#cbc8c1}
+video{width:100%;height:155px;object-fit:cover;border-radius:16px;background:#222;display:none}
+button{width:100%;font:inherit;font-weight:650;padding:15px;border:0;border-radius:14px;background:#ffbe54;color:#17130c;margin:6px 0}
+#copy{background:#313131;color:white}pre{font:14px/1.65 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+</style>
+<a href="./">‹ Суфлёр</a>
+<h1>Сколько кадров даёт камера?</h1>
+<p>Проверим обе камеры при 30 и 60 кадр/с. Держи телефон вертикально, слегка двигай рукой перед камерой. Не сворачивай страницу.</p>
+<p>Проверка займёт около минуты. Короткие записи со звуком остаются в памяти телефона только на время замера. Ничего не отправляется.</p>
+<video muted autoplay playsinline></video>
+<button id="run">Проверить камеры</button>
+<small id="state" role="status"></small>
+<pre></pre>
+<button hidden id="copy">Скопировать результат</button>
+<script>
+const $=s=>document.querySelector(s), video=$('video'), run=$('#run'), copy=$('#copy'), statusLine=$('#state');
+const report=s=>{$('pre').textContent+=s+'\n'};
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+let running=false, stopped=false, active;
+function release(){
+  active?.getTracks().forEach(t=>t.stop());
+  active=null; video.srcObject=null;
+}
+function stop(){stopped=true;release();statusLine.textContent='Останавливаем…'}
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&running)stop()});
+function errorName(e){return e.name+(e.constraint?' ('+e.constraint+')':'')}
+// Measure unmodified fragmented MP4, using video samples only.
+async function rate(blob){
+ const v=new DataView(await blob.arrayBuffer());
+ function boxes([start,end],name){
+   const list=[];
+   for(let p=start;p<end;){
+     const n=v.getUint32(p);
+     if(n<8||p+n>end)throw Error();
+     if(String.fromCharCode(...new Uint8Array(v.buffer,p+4,4))===name)list.push([p+8,p+n]);
+     p+=n;
+   }
+   return list;
+ }
+ const top=[0,v.byteLength], one=(b,n)=>boxes(b,n)[0];
+ const field=([p])=>v.getUint32(p+(v.getUint8(p)?20:12));
+ let id,scale,first,last,count=0;
+ for(const track of boxes(one(top,'moov'),'trak')){
+   const md=one(track,'mdia');
+   if(v.getUint32(one(md,'hdlr')[0]+8)!==0x76696465)continue;
+   id=field(one(track,'tkhd'));scale=field(one(md,'mdhd'));
+ }
+ for(const frag of boxes(top,'moof'))for(const traf of boxes(frag,'traf')){
+   const h=one(traf,'tfhd')[0],flags=v.getUint32(h);
+   if(v.getUint32(h+4)!==id)continue;
+   const def=flags&8?v.getUint32(h+8+(flags&1?8:0)+(flags&2?4:0)):0;
+   const d=one(traf,'tfdt')[0];
+   let t=v.getUint8(d)?Number(v.getBigUint64(d+4)):v.getUint32(d+4);
+   for(const [r,end] of boxes(traf,'trun')){
+     const f=v.getUint32(r),n=v.getUint32(r+4);
+     let at=r+8+(f&1?4:0)+(f&4?4:0);
+     const stride=[256,512,1024,2048].filter(k=>f&k).length*4;
+     if(n>5000||at+stride*n!==end)throw Error();
+     for(let i=0;i<n;i++,at+=stride){
+       if(!count)first=t;
+       last=t;count++;
+       const step=f&256?v.getUint32(at):def;
+       if(!step)throw Error();
+       t+=step;
+     }
+   }
+ }
+ if(count<10||!(last>first)||!scale)throw Error();
+ return ((count-1)*scale/(last-first)).toFixed(1);
+}
+async function record(){
+ const parts=[],rec=new MediaRecorder(active,MediaRecorder.isTypeSupported('video/mp4')?{mimeType:'video/mp4'}:{});
+ await new Promise((resolve,reject)=>{
+   const timer=setTimeout(()=>reject(Error()),6000);
+   rec.ondataavailable=e=>parts.push(e.data);
+   rec.onstop=()=>{clearTimeout(timer);resolve()};
+   rec.onerror=()=>{clearTimeout(timer);reject(Error())};
+   rec.start();
+   setTimeout(()=>{if(rec.state!=='inactive')rec.stop()},2500);
+ });
+ return rate(new Blob(parts));
+}
+async function checkCamera(side){
+ const front=side==='user';
+ report(front?'Передняя камера':'Задняя камера');
+ try{
+   try{
+     active=await navigator.mediaDevices.getUserMedia({
+       audio:{echoCancellation:true,noiseSuppression:true},
+       video:{facingMode:{ideal:side},width:{ideal:1920},height:{ideal:1080},frameRate:{min:59,ideal:60,max:60}}
+     });
+     if(stopped)return;
+     const s=active.getVideoTracks()[0].getSettings();
+     report('Старт суфлёра → '+(s.facingMode||'?')+' '+s.width+'×'+s.height+' / '+(s.frameRate??'?'));
+   }catch(e){
+     if(e.name==='NotAllowedError')throw e;
+     report('Старт суфлёра → '+errorName(e));
+   }finally{release()}
+   await wait(350);if(stopped)return;
+   active=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:{facingMode:{exact:side},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30}}});
+   if(stopped)return;
+   video.srcObject=active;
+   video.play().catch(()=>{});
+   const track=active.getVideoTracks()[0];
+   const caps=track.getCapabilities?.().frameRate;
+   report('Диапазон браузера '+(caps?caps.min+'–'+caps.max:'не указан'));
+   for(const [w,h,hz] of [[1920,1080,30],[1920,1080,60],[1280,720,60],[3840,2160,30],[3840,2160,60],[0,0,60]]){
+     if(stopped)break;
+     const mode=(h?h+'p':'Авто')+' / '+hz;
+     statusLine.textContent=(front?'Передняя':'Задняя')+' · '+mode;
+     const c={frameRate:{min:hz-1,ideal:hz,max:hz}};
+     if(w){c.width={exact:w};c.height={exact:h}}
+     try{
+       try{await track.applyConstraints(c)}
+       catch(e){
+         if(!w||e.name!=='OverconstrainedError')throw e;
+         await track.applyConstraints({...c,width:c.height,height:c.width});
+       }
+       await wait(450);if(stopped)break;
+       const s=track.getSettings();
+       let result;
+       try{result=await record()}catch{result='нет замера'}
+       if(!stopped)report(mode+' → '+s.width+'×'+s.height+'\nкамера '+(s.frameRate?.toFixed(1)??'?')+' · файл '+result);
+     }catch(e){if(!stopped)report(mode+' → '+errorName(e))}
+   }
+ }catch(e){if(!stopped)report(errorName(e));if(e.name==='NotAllowedError')stopped=true}
+ finally{release();report('')}
+}
+run.onclick=async()=>{
+ if(running){stop();return}
+ running=true;stopped=false;copy.hidden=true;copy.textContent='Скопировать результат';run.textContent='Остановить';
+ $('pre').textContent='';video.style.display='block';statusLine.textContent='Запрашиваем камеру…';
+ try{await checkCamera('user');if(!stopped)await checkCamera('environment')}
+ finally{
+   release();running=false;video.style.display='none';copy.hidden=false;
+   run.textContent='Проверить ещё раз';statusLine.textContent=stopped?'Остановлено':'Готово · частота в кадр/с';
+ }
+};
+copy.onclick=async()=>{try{await navigator.clipboard.writeText($('pre').textContent);copy.textContent='Скопировано'}catch{copy.textContent='Выдели и скопируй текст выше'}};
+</script>
+</html>
