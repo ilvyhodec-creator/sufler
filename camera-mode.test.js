@@ -49,3 +49,21 @@ test('Не трогать уже активные 60',async()=>{
   await tune(t,()=>true,instant);
   assert.equal(t.calls.length,0);
 });
+
+test('Приоритет 4K даже при активных 1080p60, включая портрет',async()=>{
+  const t=simulate('portrait');
+  t.getSettings().frameRate=60;
+  await tune(t,()=>true,instant,true);
+  assert.deepEqual(t.getSettings(),{width:2160,height:3840,frameRate:60});
+  assert.deepEqual(t.calls.at(-1),[undefined,undefined,60]);
+});
+test('Если 4K ограничен 30, вернуть 1080p60',async()=>{
+  const t=simulate('fallback');
+  const apply=t.applyConstraints;
+  t.applyConstraints=async c=>{
+    await apply(c);
+    if(t.getSettings().width===1920)t.getSettings().frameRate=c.frameRate.ideal;
+  };
+  await tune(t,()=>true,instant,true);
+  assert.deepEqual(t.getSettings(),{width:1920,height:1080,frameRate:60});
+});

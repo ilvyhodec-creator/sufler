@@ -111,11 +111,21 @@ export function corrections(steps,w,h,fps){
     while(s>1 && fit(p,i,s).demand>room)s-=1;
     return Math.max(1,s);
   });
-  return path.map((p,i)=>{
+  const moves=path.map((p,i)=>{
     let window=sigma;
     for(let j=-radius;j<=radius;j++)window=Math.min(window,windows[at(i+j)]+Math.abs(j)*.85);
     const {dx,dy,dt,demand}=fit(p,i,window);
     const scale=envelope[i]*Math.min(1,room/Math.max(demand,1e-6));
-    return [dx*scale/w,dy*scale/h,dt*scale,zoom];
+    return [dx*scale/w,dy*scale/h,dt*scale];
   });
+  // One crop per take prevents zoom pumping. Fit every inverse-rotated corner.
+  let crop=1;
+  for(const [x,y,a] of moves){
+    const c=Math.cos(a),s=Math.sin(a);
+    const u=2*Math.abs(c*x+s*y*h/w),v=2*Math.abs(c*y-s*x*w/h);
+    crop=Math.max(crop,(Math.abs(c)+Math.abs(s)*h/w)/(1-u),
+                       (Math.abs(c)+Math.abs(s)*w/h)/(1-v));
+  }
+  if(crop>1)crop=Math.min(zoom,crop+.002);
+  return moves.map(m=>[...m,crop]);
 }

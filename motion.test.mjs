@@ -31,3 +31,9 @@ for(const fps of [30,60]) test('Сглаживание, поворот и гра
     assert.ok(Math.abs(v*Math.cos(t)-u*Math.sin(t))<320);
   }
 });
+test('Штатив без увеличения, слабое дрожание без скачков масштаба',()=>{
+  const run=n=>corrections(Array.from({length:180},(_,i)=>[i%2?n:-n,0,0,0]),360,640,60);
+  assert.equal(run(0)[0][3],1);
+  const moves=run(2);
+  assert.ok(moves.every(m=>m[3]===moves[0][3]&&m[3]>1&&m[3]<1.03));
+});

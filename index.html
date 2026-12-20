@@ -791,7 +791,7 @@
           <strong>Стабилизация</strong>
           <button class="toggle on" id="stableToggle" role="switch" aria-checked="true" aria-label="Стабилизация"></button>
         </div>
-        <p>Сглаживает дрожание рук после записи. Кадр станет примерно на 10% крупнее.</p>
+        <p>Сглаживает дрожание рук после записи. Увеличение зависит от движения, до 9,5%.</p>
       </div>
       <div class="setting effect">
         <div class="setting-row">
@@ -810,7 +810,8 @@
     </div>
 
     <select id="fpsSelect" class="select-camera" aria-label="Частота кадров">
-      <option value="60">60 кадр/с · до 4K</option>
+      <option value="60">60 кадр/с · 4K → Full HD</option>
+      <option value="hd">60 кадр/с · приоритет Full HD</option>
       <option value="30">30 кадр/с · обычная запись</option>
     </select>
     <select id="cameraSelect" class="select-camera">
@@ -932,11 +933,11 @@
     <strong id="jobTitle">Подготовка видео</strong>
     <progress id="jobBar" max="100" value="0" aria-label="Ход обработки"></progress>
     <p>Оставьте суфлёр открытым. Видео обрабатывается на этом устройстве.</p>
-    <button class="btn-secondary" id="skipEffects">Продолжить без эффектов</button>
+    <button class="btn-secondary" id="skipEffects">Пропустить обработку</button>
   </dialog>
   <div class="toast" id="toast"></div>
 
-  <script src="./camera-mode.js"></script>
+  <script src="./camera-mode.js?v=7"></script>
   <script src="./cadence.js?v=4"></script>
   <script>
     // ===========================================================
@@ -1042,6 +1043,7 @@
     function loadPrefs() {
       try {
         const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+        if (saved.fps === 'hd') fpsSelect.value = 'hd';
         if (saved.fps === 30) fpsSelect.value = '30';
         if (saved.script) scriptInput.value = saved.script;
         if (saved.fontSize) state.fontSize = saved.fontSize;
@@ -1067,7 +1069,7 @@
           selfieMirror: state.selfieMirror,
           stable: state.stable,
           cameraFacing: state.cameraFacing,
-          fps: Number(fpsSelect.value),
+          fps: fpsSelect.value==='hd' ? 'hd' : Number(fpsSelect.value),
           voiceSync: state.voiceSync,
           countdown: state.countdown,
         }));
@@ -1164,7 +1166,8 @@
       const request = ++cameraRequest;
       recordBtn.disabled = true;
       $('cameraRate').textContent = 'Подключение…';
-      const fps = Number(fpsSelect.value);
+      const fps = fpsSelect.value==='30'?30:60;
+      const prefer4K = fpsSelect.value==='60' && !!window.VideoEncoder && !!window.VideoDecoder;
       try {
         const constraints = {
           video: {
@@ -1197,7 +1200,7 @@
         const track = stream.getVideoTracks()[0];
         if (fps === 60 && typeof tuneCamera === 'function') {
           $('cameraRate').textContent = 'Проверяем 60 кадр/с…';
-          try { await tuneCamera(track, () => request === cameraRequest && track.readyState === 'live'); }
+          try { await tuneCamera(track, () => request === cameraRequest && track.readyState === 'live', undefined, prefer4K); }
           catch (err) { console.warn('Оставлены настройки камеры',err); }
         }
         if (request !== cameraRequest) return;
@@ -1207,6 +1210,8 @@
         $('cameraRate').textContent = resolution+(rate ? Math.round(rate)+' кадр/с' : 'Авто');
         if (rate && fps === 60 && rate < 59)
           toast('После проверки камера выбрала '+Math.round(rate)+' кадр/с.', 4500);
+        else if(prefer4K && side && side<2160)
+          toast('4K/60 недоступно. Камера выбрала '+side+'p.',4000);
         recordBtn.disabled = false;
         permFallback.style.display = 'none';
         // Hook up voice activity detection on the same audio track
@@ -1399,9 +1404,14 @@
       state.chunks = [];
 
       try {
-        state.recorder = mime.type
-          ? new MediaRecorder(state.stream, { mimeType: mime.type })
-          : new MediaRecorder(state.stream);
+        const settings=state.stream.getVideoTracks()[0].getSettings?.() || {};
+        const large=Math.min(settings.width,settings.height)>=2160;
+        const options=mime.type?{mimeType:mime.type}:{};
+        try {
+          state.recorder = new MediaRecorder(state.stream,{...options,videoBitsPerSecond:large?60000000:24000000});
+        } catch {
+          state.recorder = new MediaRecorder(state.stream,options);
+        }
       } catch (e) {
         console.error(e);
         toast('Запись не поддерживается в этом браузере');
@@ -1432,11 +1442,11 @@
             const take = await smoothTake(blob);
             state.blob = take.blob;
             label = take.label;
-            if (take.measured && fpsSelect.value === '60')
+            if (take.measured && fpsSelect.value !== '30')
               label = 'До обработки '+take.measured.toFixed(1)+' кадр/с\n'+label;
           }
         } catch (err) { console.warn('Сохранён исходный дубль', err); }
-        if (state.stable || mirror) {
+        if (state.stable || mirror || fpsSelect.value !== '30') {
           label += '\n'+await applyEffects(state.stable,mirror);
         }
         setProcessing(false);
@@ -1529,22 +1539,23 @@
       };
       try {
         if(state.fileExt!=='mp4'||!window.VideoEncoder||!window.VideoDecoder)
-          return 'Без эффектов · обработка недоступна';
+          return 'Без эффектов и уменьшения · обработка недоступна';
         dialog.showModal();
         $('skipEffects').onclick=cancel;
         dialog.oncancel=cancel;
         progress('Подготовка видео',0);
         const source=state.blob;
         const skipped=new Promise(resolve=>ctrl.signal.addEventListener('abort',()=>resolve(null),{once:true}));
-        const render=import('./effects.mjs').then(({processTake})=>
-          processTake(source,{stable,mirror,signal:ctrl.signal,progress}));
+        let info='';
+        const render=import('./effects.mjs?v=7').then(({processTake})=>
+          processTake(source,{stable,mirror,report:s=>info=s,signal:ctrl.signal,progress}));
         const result=await Promise.race([render,skipped]);
-        if(!result)return 'Без эффектов · обработка отменена';
+        if(!result)return 'Без эффектов и уменьшения · обработка отменена';
         state.blob=result;
-        return [stable&&'Стабилизация',mirror&&'Зеркало'].filter(Boolean).join(' · ');
+        return [stable&&'Стабилизация',mirror&&'Зеркало',info].filter(Boolean).join(' · ');
       } catch(err) {
         console.warn('Сохранён дубль без эффектов',err);
-        return 'Без эффектов · обработка не удалась';
+        return 'Без эффектов и уменьшения · обработка не удалась';
       } finally {
         $('skipEffects').onclick=null;
         dialog.oncancel=null;
