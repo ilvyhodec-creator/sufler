@@ -709,6 +709,11 @@
     .review {overflow-y:auto}
     .review-video {min-height:150px}
     .setup > * {flex-shrink:0}
+    #compareTabs:not([hidden]) {display:flex;gap:6px;margin:8px 0 12px}
+    #compareTabs button {flex:1;padding:10px 4px;color:var(--text);background:var(--surface-2);border-radius:10px;font-size:14px}
+    #compareTabs [aria-pressed="true"] {background:var(--amber);color:#18130c;font-weight:600}
+    #sharePair[hidden] {display:none}
+    #compareTabs,#reviewMeta,.review-actions {flex-shrink:0}
   </style>
 </head>
 <body>
@@ -794,6 +799,13 @@
           <button class="toggle on" id="selfieMirrorToggle" role="switch" aria-checked="true" aria-label="Зеркало для селфи"></button>
         </div>
         <p>Отражает слева направо на экране и в записи с передней камеры.</p>
+      </div>
+      <div class="setting effect">
+        <div class="setting-row">
+          <strong>Диагностика · До и после</strong>
+          <button class="toggle" id="compareToggle" role="switch" aria-checked="false" aria-label="До и после"></button>
+        </div>
+        <p>Две версии одного дубля для сравнения резкости. Включается на этот сеанс.</p>
       </div>
     </div>
 
@@ -895,6 +907,10 @@
   <!-- ============ REVIEW SCREEN ============ -->
   <div class="review" id="reviewScreen">
     <h2>Просмотр дубля</h2>
+    <div id="compareTabs" role="group" aria-label="Версия дубля" hidden>
+      <button id="beforeBtn" aria-pressed="false">До обработки</button>
+      <button id="afterBtn" aria-pressed="true">После обработки</button>
+    </div>
     <div class="meta" id="reviewMeta">— · —</div>
     <video class="review-video" id="reviewVideo" controls playsinline></video>
     <div class="review-actions">
@@ -902,6 +918,7 @@
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
         Переснять
       </button>
+      <button class="btn-primary" id="sharePair" hidden>Сохранить оба видео</button>
       <button class="btn-primary" id="shareBtn">Сохранить в Фото</button>
       <button class="btn-secondary" id="downloadBtn">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -936,6 +953,15 @@
     const prompterText = $('prompterText');
     const scriptInput = $('scriptInput');
     const cameraSelect = $('cameraSelect');
+    let compare = new URLSearchParams(location.search).get('compare') === '1';
+    function setCompare(enabled) {
+      compare = enabled;
+      $('compareToggle').classList.toggle('on',enabled);
+      $('compareToggle').setAttribute('aria-checked',String(enabled));
+    }
+    setCompare(compare);
+    $('compareToggle').onclick=()=>setCompare(!compare);
+    let pair=null, before=false;
     const fpsSelect = $('fpsSelect');
     fpsSelect.addEventListener('change', savePrefs);
     const mirrorToggle = $('mirrorToggle');
@@ -1391,6 +1417,8 @@
         const actualType = state.recorder.mimeType || state.mimeType || "video/webm";
         state.fileExt = actualType.includes("mp4") ? "mp4" : "webm";
         const blob = new Blob(state.chunks, { type: actualType });
+        // Keep the exact MediaRecorder bytes before timing correction or effects.
+        const original = compare ? blob : null;
         state.blob = blob;
         state.unsaved = blob.size > 0;
         state.chunks = [];
@@ -1414,6 +1442,11 @@
         setProcessing(false);
         if (state.blobUrl) URL.revokeObjectURL(state.blobUrl);
         state.blobUrl = URL.createObjectURL(state.blob);
+        if (original && state.blob !== original) {
+          pair={id:Date.now(), original, url:URL.createObjectURL(original), label};
+        } else if (original) {
+          label+='\nИзменений нет · доступен только исходник';
+        }
         showReview(label);
       };
       state.recorder.onerror = (e) => {
@@ -1579,13 +1612,38 @@
     function showReview(label) {
       releaseWakeLock();
       stage.classList.remove('active');
-      reviewVideo.src = state.blobUrl;
-      reviewVideo.onloadedmetadata = () => {
-        if (reviewVideo.videoWidth) reviewMeta.textContent += ' · '+reviewVideo.videoWidth+'×'+reviewVideo.videoHeight;
-      };
-      reviewMeta.textContent = `${state.fileExt.toUpperCase()} · ${(state.blob.size / (1024 * 1024)).toFixed(1)} MB · ${recTime.textContent}`;
-      reviewMeta.textContent += '\n'+label;
+      $('compareTabs').hidden = $('sharePair').hidden = !pair;
+      shareBtn.className = pair ? 'btn-secondary' : 'btn-primary';
+      selectVersion(false,label);
       reviewScreen.classList.add('active');
+      reviewScreen.scrollTop=0;
+    }
+    function selectVersion(raw,label) {
+      const time=label===undefined ? reviewVideo.currentTime : 0;
+      before=raw;
+      const file=raw ? pair.original : state.blob;
+      const title=raw ? 'Исходник камеры · без изменений' : (pair?.label ?? label);
+      $('beforeBtn').setAttribute('aria-pressed',String(raw));
+      $('afterBtn').setAttribute('aria-pressed',String(!raw));
+      shareBtn.textContent=pair ? (raw?'Сохранить только «До»':'Сохранить только «После»') : 'Сохранить в Фото';
+      shareBtn.disabled=false;
+      if(pair)downloadBtn.textContent=raw?'Скачать «До»':'Скачать «После»';
+      else downloadBtn.textContent='Скачать файл';
+      reviewVideo.pause();
+      reviewVideo.src=raw ? pair.url : state.blobUrl;
+      const text=state.fileExt.toUpperCase()+' · '+(file.size/1048576).toFixed(1)+' МБ · '+recTime.textContent+'\n'+title;
+      reviewMeta.textContent=text;
+      reviewVideo.onloadedmetadata=()=>{
+        if(reviewVideo.videoWidth)reviewMeta.textContent=text+' · '+reviewVideo.videoWidth+'×'+reviewVideo.videoHeight;
+        if(time>0 && Number.isFinite(time))reviewVideo.currentTime=time;
+      };
+    }
+    $('beforeBtn').onclick=()=>{if(pair&&!before)selectVersion(true)};
+    $('afterBtn').onclick=()=>{if(pair&&before)selectVersion(false)};
+    function versionFile(raw) {
+      const blob=raw ? pair.original : state.blob;
+      const stem=pair ? 'sufler-'+pair.id+(raw?'-01-before':'-02-after') : 'sufler-'+Date.now();
+      return new File([blob],stem+'.'+state.fileExt,{type:blob.type.split(';')[0]});
     }
 
     // ----- Wake lock (keep screen awake) -----
@@ -1628,22 +1686,29 @@
     });
     countdownCancel.addEventListener('click', cancelCountdown);
     function discardTake() {
-      if (state.unsaved && !confirm('Дубль может быть не сохранён. Удалить его?')) return false;
+      if (state.unsaved && !confirm(pair?'Обе версии пропадут. Уже сохранили нужные видео?':'Дубль может быть не сохранён. Удалить его?')) return false;
       state.unsaved = false;
       reviewVideo.pause(); reviewVideo.removeAttribute('src'); reviewVideo.load();
       if (state.blobUrl) URL.revokeObjectURL(state.blobUrl);
+      if(pair)URL.revokeObjectURL(pair.url);
+      pair=null;before=false;
       state.blobUrl = null; state.blob = null;
       reviewScreen.classList.remove('active');
       return true;
     }
     window.addEventListener('beforeunload', e => { if (state.unsaved || state.recording) { e.preventDefault(); e.returnValue = ''; } });
     reviewBackBtn.addEventListener('click', () => { if (discardTake()) leaveStage(); });
-    shareBtn.addEventListener('click', async () => {
-      if (!state.blob) return;
-      const file = new File([state.blob], `sufler-${Date.now()}.${state.fileExt}`, {type: state.blob.type});
-      if (!navigator.share || !navigator.canShare || !navigator.canShare({files: [file]})) { toast('Системная отправка видео недоступна. Используйте «Скачать файл».', 5000); return; }
-      try { await navigator.share({files: [file]}); } catch (e) { if (e.name !== 'AbortError') toast('Не удалось открыть отправку. Попробуйте скачать файл.', 5000); }
-    });
+    async function shareTake(both) {
+      if(!state.blob || (both&&!pair))return;
+      const fallback=both?'Выберите «До» и «После» и сохраните каждое видео отдельно.':'Используйте кнопку «Скачать».';
+      try {
+        const files=both?[versionFile(true),versionFile(false)]:[versionFile(before)];
+        if(!navigator.share||!navigator.canShare?.({files}))return toast(fallback,6000);
+        await navigator.share({files});
+      } catch(e) { if(e.name!=='AbortError')toast(fallback,6000); }
+    }
+    $('sharePair').onclick=()=>shareTake(true);
+    shareBtn.onclick=()=>shareTake(false);
     recordAgainBtn.addEventListener('click', () => {
       if (!discardTake()) return;
       goToStage();
@@ -1651,9 +1716,8 @@
     downloadBtn.addEventListener('click', () => {
       if (!state.blob) return;
       const a = document.createElement('a');
-      a.href = state.blobUrl;
-      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      a.download = `prompto-${stamp}.${state.fileExt}`;
+      a.href = before ? pair.url : state.blobUrl;
+      a.download = versionFile(before).name;
       document.body.appendChild(a);
       a.click();
       a.remove();
